@@ -10,17 +10,32 @@ import {
   EDGE_DEFAULT_VOICES,
   HybridSpeechDriver,
   mapWordBoundaries,
+  sanitizeSpeechText,
   splitSpeechSegments,
 } from '../dist/advanced-reader.js';
 
-test('buildEdgeSSML escapes XML entities safely', () => {
+test('buildEdgeSSML formats prosody percentages and escapes XML entities safely', () => {
   const ssml = buildEdgeSSML('id-ID', 'Aku & Kamu <1>', 'id-ID-GadisNeural', 1.25);
   assert.match(ssml, /Aku &amp; Kamu &lt;1&gt;/);
-  assert.match(ssml, /rate="1\.25"/);
+  assert.match(ssml, /rate="\+25%"/);
+  assert.match(buildEdgeSSML('id-ID', 'Pelan', 'id-ID-GadisNeural', 0.8), /rate="-20%"/);
 });
 
-test('handleEdgeTTSRequest validates origins, voice allowlist, and returns MP3 + boundaries', async () => {
+test('handleEdgeTTSRequest validates country blocks, origins, voice allowlist, and returns MP3 + boundaries', async () => {
   resetRateLimitForTest();
+
+  const blockedCountry = await handleEdgeTTSRequest(
+    new Request('https://katakecil.vercel.app/api/tts/edge', {
+      method: 'POST',
+      headers: {
+        origin: 'https://katakecil.vercel.app',
+        'x-vercel-ip-country': 'KR',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ input: 'Halo', voice: 'id-ID-GadisNeural', lang: 'id-ID' }),
+    }),
+  );
+  assert.equal(blockedCountry.status, 403);
 
   const badOrigin = await handleEdgeTTSRequest(
     new Request('https://katakecil.vercel.app/api/tts/edge', {
@@ -68,6 +83,13 @@ test('splitSpeechSegments and mapWordBoundaries preserve paragraph offsets', () 
   ]);
   assert.equal(mapped.length, 1);
   assert.equal(paragraph.slice(mapped[0].charIndex, mapped[0].charIndex + mapped[0].charLength), 'kedua');
+
+  const raw = 'Bab *satu* — *** [1]\u200Blanjut';
+  const cleaned = sanitizeSpeechText(raw);
+  assert.equal(cleaned.length, raw.length);
+  assert.equal(cleaned.includes('*'), false);
+  assert.equal(cleaned.includes('[1]'), false);
+  assert.equal(cleaned.indexOf('lanjut'), raw.indexOf('lanjut'));
 });
 
 test('HybridSpeechDriver streams Edge audio, caches segments, and falls back to local driver offline', async () => {
@@ -86,6 +108,7 @@ test('HybridSpeechDriver streams Edge audio, caches segments, and falls back to 
 
   let online = true;
   let fetchCount = 0;
+  const requestedRates = [];
   const fakeAudioEvents = [];
   const driver = new HybridSpeechDriver({
     localDriver,
@@ -96,6 +119,8 @@ test('HybridSpeechDriver streams Edge audio, caches segments, and falls back to 
         return Response.json({ voices: EDGE_DEFAULT_VOICES });
       }
       fetchCount++;
+      const payload = JSON.parse(String(init?.body || '{}'));
+      requestedRates.push(payload.rate);
       return new Response(new Uint8Array([1, 2, 3]).buffer, {
         status: 200,
         headers: {
@@ -110,7 +135,6 @@ test('HybridSpeechDriver streams Edge audio, caches segments, and falls back to 
       const listeners = new Map();
       return {
         playbackRate: 1,
-        preservesPitch: true,
         addEventListener(name, fn) {
           listeners.set(name, fn);
         },
@@ -145,13 +169,21 @@ test('HybridSpeechDriver streams Edge audio, caches segments, and falls back to 
   await driver.speak({
     text: 'Halo dunia.',
     voice: edgeVoice,
+    rate: 1.2,
+    start: () => started++,
+    boundary: () => {},
+  });
+  await driver.speak({
+    text: 'Halo dunia.',
+    voice: edgeVoice,
     rate: 1.5,
     start: () => started++,
     boundary: () => {},
   });
-  assert.equal(fetchCount, 1);
-  assert.equal(started, 2);
-  assert.equal(fakeAudioEvents.length, 2);
+  assert.equal(fetchCount, 2);
+  assert.deepEqual(requestedRates, [1.2, 1.5]);
+  assert.equal(started, 3);
+  assert.equal(fakeAudioEvents.length, 3);
   assert.equal(boundaries[0]?.charIndex, 0);
 
   online = false;

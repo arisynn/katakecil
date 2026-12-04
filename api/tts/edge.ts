@@ -76,6 +76,8 @@ const ALLOWED_ORIGINS = new Set([
   'capacitor://localhost',
 ]);
 
+const BLOCKED_COUNTRIES = new Set(['KR']);
+
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 export const resetRateLimitForTest = () => {
@@ -161,8 +163,14 @@ const escapeXml = (value: string) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
 
+export const formatEdgeProsodyRate = (rate: number): string => {
+  const safe = Number.isFinite(rate) ? Math.min(2, Math.max(0.5, rate)) : 1;
+  const pct = Math.round((safe - 1) * 100);
+  return `${pct >= 0 ? '+' : ''}${pct}%`;
+};
+
 export const buildEdgeSSML = (lang: string, text: string, voice: string, rate: number) =>
-  `<speak version="1.0" xml:lang="${escapeXml(lang)}"><voice name="${escapeXml(voice)}"><prosody rate="${rate.toFixed(2)}">${escapeXml(text)}</prosody></voice></speak>`;
+  `<speak version="1.0" xml:lang="${escapeXml(lang)}"><voice name="${escapeXml(voice)}"><prosody rate="${formatEdgeProsodyRate(rate)}">${escapeXml(text)}</prosody></voice></speak>`;
 
 const parseMetadataBody = (body: string): EdgeWordBoundary[] => {
   try {
@@ -237,7 +245,7 @@ export async function synthesizeEdgeSpeech(params: {
         synthesis: {
           audio: {
             metadataoptions: { sentenceBoundaryEnabled: false, wordBoundaryEnabled: true },
-            outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+            outputFormat: 'audio-24khz-96kbitrate-mono-mp3',
           },
         },
       },
@@ -286,10 +294,11 @@ export async function synthesizeEdgeSpeech(params: {
           ? new Uint8Array(raw)
           : new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
       if (view.byteLength < 2) return;
-      const headerLength = new DataView(view.buffer, view.byteOffset, view.byteLength).getInt16(0);
-      if (view.byteLength > headerLength + 2) {
-        chunks.push(view.subarray(2 + headerLength).slice());
-      }
+      const headerLength = new DataView(view.buffer, view.byteOffset, view.byteLength).getUint16(0, false);
+      if (view.byteLength <= headerLength + 2) return;
+      const frameHeader = new TextDecoder('latin1').decode(view.subarray(2, 2 + headerLength));
+      if (!/Path:\s*audio/i.test(frameHeader)) return;
+      chunks.push(view.subarray(2 + headerLength).slice());
     };
 
     const mergeChunks = () => {
@@ -409,6 +418,10 @@ export async function handleEdgeTTSRequest(
   request: Request,
   synthesize: typeof synthesizeEdgeSpeech = synthesizeEdgeSpeech,
 ): Promise<Response> {
+  const country = request.headers.get('x-vercel-ip-country')?.trim().toUpperCase();
+  if (country && BLOCKED_COUNTRIES.has(country)) {
+    return Response.json({ error: 'Access denied' }, { status: 403 });
+  }
   const allowedOrigin = isAllowedOrigin(request);
   if (allowedOrigin === '') {
     return Response.json({ error: 'Origin not allowed' }, { status: 403 });

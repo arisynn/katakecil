@@ -22,9 +22,30 @@ export interface EdgeSpeechDriverOptions {
 
 export const WORD_BOUNDARIES_HEADER = 'X-TTS-Word-Boundaries';
 const DEFAULT_PRODUCTION_ENDPOINT = 'https://katakecil.vercel.app/api/tts/edge';
-const MAX_SEGMENT_CHARS = 450;
+const MAX_SEGMENT_CHARS = 1100;
+const MIN_SPLIT_CHARS = 500;
 const MAX_AUDIO_CACHE_ENTRIES = 64;
 const TICKS_PER_SECOND = 10_000_000;
+
+const DECORATIVE_RUN_RE = /(?:[-–—=_~*✦❖◆■●★☆※§]{2,})|(?:\[(?:\d{1,3}|catatan|fn\s*\d*)\])/gi;
+
+/**
+ * Normalizes formatting symbols and invisible characters into equal-length spaces
+ * so Edge TTS skips unreadable tokens without shifting character offsets.
+ */
+export function sanitizeSpeechText(text: string): string {
+  const spacesFor = (match: string) => ' '.repeat(match.length);
+  return text
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, ' ')
+    .replace(/[\u00A0\u202F]/g, ' ')
+    .replace(DECORATIVE_RUN_RE, spacesFor)
+    .replace(/[*_`~^#✦❖◆■●★☆]/g, ' ');
+}
+
+const normalizeTtsRate = (rate: number): number => {
+  const clamped = Number.isFinite(rate) ? Math.min(2, Math.max(0.5, rate)) : 1;
+  return Math.round(clamped * 20) / 20;
+};
 
 export const EDGE_DEFAULT_VOICES: SpeechSynthesisVoice[] = [
   { voiceURI: 'id-ID-GadisNeural', name: 'Gadis (Edge)', lang: 'id-ID', localService: false, default: true },
@@ -81,9 +102,10 @@ export function splitSpeechSegments(text: string, maxChars = MAX_SEGMENT_CHARS):
   };
 
   let start = 0;
+  const minCut = Math.min(MIN_SPLIT_CHARS, Math.max(40, Math.floor(maxChars * 0.65)));
   for (const match of text.matchAll(/[.!?…]+(?:["'”’)\]]*)(?:\s+|$)/g)) {
     const end = match.index! + match[0].length;
-    if (end - start >= 60 || end === text.length) {
+    if (end - start >= minCut || end === text.length) {
       pushSlice(start, end);
       start = end;
     }
@@ -197,9 +219,13 @@ export class HybridSpeechDriver implements SpeechDriver {
     text: string,
     voiceURI: string,
     lang: string,
+    rate: number,
     signal?: AbortSignal,
   ): Promise<CachedSynthesis> {
-    const key = `${voiceURI}|${lang}|${text}`;
+    const cleanText = sanitizeSpeechText(text);
+    const speakText = cleanText.trim() ? cleanText : text;
+    const safeRate = normalizeTtsRate(rate);
+    const key = `${voiceURI}|${lang}|${safeRate.toFixed(2)}|${speakText}`;
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key);
@@ -214,7 +240,7 @@ export class HybridSpeechDriver implements SpeechDriver {
       const response = await this.fetcher(this.endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: text, voice: voiceURI, lang, rate: 1 }),
+        body: JSON.stringify({ input: speakText, voice: voiceURI, lang, rate: safeRate }),
         signal,
       });
       if (!response.ok) {
@@ -240,14 +266,16 @@ export class HybridSpeechDriver implements SpeechDriver {
     }
   }
 
-  private clearActiveAudio() {
+  private clearActiveAudio(resetElement = true) {
     for (const timer of this.boundaryTimers) clearTimeout(timer);
     this.boundaryTimers = [];
     if (this.activeAudio) {
       try {
         this.activeAudio.pause();
-        this.activeAudio.removeAttribute('src');
-        this.activeAudio.load();
+        if (resetElement) {
+          this.activeAudio.removeAttribute('src');
+          this.activeAudio.load();
+        }
       } catch {
         // Ignore cleanup errors.
       }
@@ -261,7 +289,6 @@ export class HybridSpeechDriver implements SpeechDriver {
 
   private async playSegmentAudio(
     entry: CachedSynthesis,
-    rate: number,
     mappedBoundaries: Array<{ timeSec: number; charIndex: number; charLength: number }>,
     onStart: () => void,
     onBoundary: (event: SpeechBoundary) => void,
@@ -271,39 +298,35 @@ export class HybridSpeechDriver implements SpeechDriver {
     this.activeObjectUrl = url;
     const audio = this.createAudio(url);
     this.activeAudio = audio;
-    audio.playbackRate = rate;
-    if ('preservesPitch' in audio) {
-      (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
-    }
+    audio.playbackRate = 1;
 
     await new Promise<void>((resolve, reject) => {
       let done = false;
       let started = false;
-      const cleanup = () => {
+      const cleanup = (resetElement: boolean) => {
         audio.removeEventListener('playing', handleStart);
         audio.removeEventListener('ended', handleEnded);
         audio.removeEventListener('error', handleError);
-        this.clearActiveAudio();
+        this.clearActiveAudio(resetElement);
       };
-      const finishOk = () => {
+      const finishOk = (resetElement = false) => {
         if (done) return;
         done = true;
-        cleanup();
+        cleanup(resetElement);
         resolve();
       };
       const finishErr = (err: Error) => {
         if (done) return;
         done = true;
-        cleanup();
+        cleanup(true);
         reject(err);
       };
       const handleStart = () => {
         if (started || done || this.cancelled) return;
         started = true;
         onStart();
-        const safeRate = Math.max(0.5, rate || 1);
         for (const item of mappedBoundaries) {
-          const delayMs = Math.max(0, (item.timeSec / safeRate) * 1000);
+          const delayMs = Math.max(0, item.timeSec * 1000);
           const timer = setTimeout(() => {
             if (!done && !this.cancelled) {
               onBoundary({ name: 'word', charIndex: item.charIndex, charLength: item.charLength });
@@ -312,7 +335,7 @@ export class HybridSpeechDriver implements SpeechDriver {
           this.boundaryTimers.push(timer);
         }
       };
-      const handleEnded = () => finishOk();
+      const handleEnded = () => finishOk(false);
       const handleError = () => finishErr(new Error('Audio playback failed.'));
 
       audio.addEventListener('playing', handleStart, { once: true });
@@ -361,6 +384,7 @@ export class HybridSpeechDriver implements SpeechDriver {
         segments[0]!.text,
         voice.voiceURI,
         voice.lang,
+        options.rate,
         controller.signal,
       );
 
@@ -393,6 +417,7 @@ export class HybridSpeechDriver implements SpeechDriver {
             upcoming.text,
             voice.voiceURI,
             voice.lang,
+            options.rate,
             controller.signal,
           );
           void nextFetch.catch(() => {});
@@ -401,7 +426,6 @@ export class HybridSpeechDriver implements SpeechDriver {
         const mapped = mapWordBoundaries(segment.text, segment.offset, synthesized.boundaries);
         await this.playSegmentAudio(
           synthesized,
-          options.rate,
           mapped,
           () => {
             if (!notifiedStart) {

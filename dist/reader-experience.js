@@ -1,6 +1,6 @@
 import {transitionContent} from './motion.js?v=1';
 import {layoutDialog} from './panel-layout.js?v=5';
-import {makeAnchor,resolveAnchor,migrateLegacyAnchor,readerDefaults,readerSettings,palettes,globalPalette,contrast,spreadEnabled,findPage,findMatches,readingStats,ReadAloud,ReadingWakeLock,dictionaryLookup,translateSelection} from './advanced-reader.js?v=18';
+import {makeAnchor,resolveAnchor,migrateLegacyAnchor,readerDefaults,readerSettings,palettes,globalPalette,contrast,spreadEnabled,findPage,findMatches,readingStats,ReadAloud,ReadingWakeLock,dictionaryLookup,translateSelection} from './advanced-reader.js?v=19';
 import {escapeHTML as esc,icon,$,$$} from './ui.js?v=20';
 import {textRange,offsetAtPoint} from './text-selection.js?v=8';
 

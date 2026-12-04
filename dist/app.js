@@ -24,8 +24,8 @@ import {$,$$,escapeHTML,icon,applyIconPack,actionButton,brandMark} from './ui.js
 import * as Store from './store.js?v=28';
 import {setUiLanguage,startUiTranslations,translatePhrase} from './i18n.js?v=20';
 import {createTextSelection,wordBounds} from './text-selection.js?v=8';
-import {normalizePublishedCatalog,PublishedReader,findPage,makeAnchor,prepareChapters,globalPalette,contrast,createHybridSpeechDriver} from './advanced-reader.js?v=18';
-import {createReaderExperience} from './reader-experience.js?v=40';
+import {normalizePublishedCatalog,PublishedReader,findPage,makeAnchor,prepareChapters,globalPalette,contrast,createHybridSpeechDriver} from './advanced-reader.js?v=19';
+import {createReaderExperience} from './reader-experience.js?v=41';
 import {isNativeApp,systemDark,initializeNativeTheme,rememberLaunchAppearance,finishNativeLaunch,nativeUpdates,nativeSpeechDriver,createNativeWakeLock,saveJSON,saveFile,toggleNativeFullscreen,nativeFullscreen,resetNativeScreen,setReaderOrientation,updateSystemTheme,listenNativeLifecycle,installBackNavigation,listenIncomingEpub} from './platform.js?v=6';
 import {createBackup,parseBackup,BACKUP_MAX_BYTES} from './device-backup.js?v=8';
 const app=$('#app'),overlay=$('#overlay-root');
