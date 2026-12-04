@@ -5,7 +5,7 @@ import {installPressFeedback} from './press-feedback.js?v=3';
 import {createShelfCarousel,shelfMode,shelfDots} from './shelf-carousel.js?v=6';
 import {createLocalBooks} from './local-books.js?v=9';
 import {createSpeedReading} from './speed-reading.js?v=12';
-import {createPublisher} from './publisher.js?v=12';
+import {createPublisher} from './publisher.js?v=13';
 import {createVisualSettings} from './loading-previews.js?v=12';
 import {loadingLogo,applyLoadingStyle} from './loading-logo.js?v=11';
 import {installPageScrubber} from './page-scrubber.js?v=1';
@@ -24,8 +24,8 @@ import {$,$$,escapeHTML,icon,applyIconPack,actionButton,brandMark} from './ui.js
 import * as Store from './store.js?v=28';
 import {setUiLanguage,startUiTranslations,translatePhrase} from './i18n.js?v=20';
 import {createTextSelection,wordBounds} from './text-selection.js?v=8';
-import {normalizePublishedCatalog,PublishedReader,findPage,makeAnchor,prepareChapters,globalPalette,contrast} from './advanced-reader.js?v=17';
-import {createReaderExperience} from './reader-experience.js?v=39';
+import {normalizePublishedCatalog,PublishedReader,findPage,makeAnchor,prepareChapters,globalPalette,contrast,createHybridSpeechDriver} from './advanced-reader.js?v=18';
+import {createReaderExperience} from './reader-experience.js?v=40';
 import {isNativeApp,systemDark,initializeNativeTheme,rememberLaunchAppearance,finishNativeLaunch,nativeUpdates,nativeSpeechDriver,createNativeWakeLock,saveJSON,saveFile,toggleNativeFullscreen,nativeFullscreen,resetNativeScreen,setReaderOrientation,updateSystemTheme,listenNativeLifecycle,installBackNavigation,listenIncomingEpub} from './platform.js?v=6';
 import {createBackup,parseBackup,BACKUP_MAX_BYTES} from './device-backup.js?v=8';
 const app=$('#app'),overlay=$('#overlay-root');
@@ -52,7 +52,7 @@ const percentage=id=>Math.round(Store.progress[id]?.percentage||0);
 const notesFor=id=>Store.annotations.filter(a=>a.bookId===id);
 const p=()=>Store.preferences;
 const features=createReaderExperience({
- speechDriver:nativeSpeechDriver,wakeLock:createNativeWakeLock(),setOrientation:setReaderOrientation,
+ speechDriver:createHybridSpeechDriver(nativeSpeechDriver),wakeLock:createNativeWakeLock(),setOrientation:setReaderOrientation,
  book:()=>currentBook,pages:()=>pages,index:()=>pageIndex,prefs:p,annotations:()=>Store.annotations,progress:id=>Store.progress[id],
  savePreferences:Store.updatePreferences,resetReadingPreferences:Store.resetReadingPreferences,saveAnnotation:Store.saveAnnotation,saveSpeech:tts=>{if(currentBook)Store.saveProgress({...Store.progress[currentBook.id],bookId:currentBook.id,tts});},
  goPage:goToPage,loadPosition:loadReadingPosition,nextSpeech:nextSpeechEpisode,reflow,paint:updatePage,persist:persistPosition,apply:applyPreferences,show:showOverlay,close:closeOverlay,heading:dialogHeading,mode:setReaderMode,toast,selection:()=>selectedRange,clearSelection:removeSelection,download,
@@ -478,7 +478,7 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('pointerdown',event=>{if(event.pointerType!=='touch')pointerStart={x:event.clientX,y:event.clientY,at:performance.now()};else pointerStart=null;});
 document.addEventListener('input',event=>{
- if(speed.input(event.target)||glassSettings.input(event.target))return;
+ if(speed.input(event.target)||glassSettings.input(event.target)||publisher.input(event.target))return;
  const el=event.target;if(features.input(el))return;if(el.id==='accent-custom')setAccent(el.value);
  if(el.id==='settings-font-size'){Store.updatePreferences({fontSize:Number(el.value)});if($('#font-size-output'))$('#font-size-output').textContent=el.value;if(!currentBook)applyPreferences();}
 

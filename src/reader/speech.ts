@@ -49,7 +49,8 @@ export class ReadAloud {
     this.chapters=chapters;this.position={...position};this.language=options.language;
     this.rate=Math.min(2,Math.max(.5,Number.isFinite(options.rate)?options.rate:1));
     const matching=this.voices.filter(v=>v.lang.toLowerCase().startsWith(options.language.split('-')[0].toLowerCase()));
-    this.voice=this.voices.find(v=>v.voiceURI===options.voiceURI)||matching.find(v=>v.localService)||matching[0];
+    const online=typeof navigator==='undefined'||navigator.onLine!==false;
+    this.voice=this.voices.find(v=>v.voiceURI===options.voiceURI)||(online?matching.find(v=>!v.localService&&v.default)||matching.find(v=>!v.localService):undefined)||matching.find(v=>v.localService)||matching[0];
     if (!this.voice) throw Error('No voice is installed for this language. Choose an available voice.');
     this.makeQueue();this.state='playing';this.hooks.change();void this.pump(token);
   }

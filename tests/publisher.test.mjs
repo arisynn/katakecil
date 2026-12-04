@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
-import {planPublication,matchUpdates,importChapterFile,importPublisherEpub} from '../dist/publisher-import.js';
+import {planPublication,matchUpdates,importChapterFile,importPublisherEpub,releaseNextEpisodes,shiftUpcomingSchedule} from '../dist/publisher-import.js';
 const dom=new JSDOM('',{url:'https://katakecil.test'});globalThis.DOMParser=dom.window.DOMParser;globalThis.document=dom.window.document;
 const zip={exports:{}};runInNewContext(await readFile(new URL('../dist/vendor/jszip.min.js',import.meta.url),'utf8'),{module:zip,exports:zip.exports,setTimeout,clearTimeout,setImmediate,Uint8Array,ArrayBuffer,Buffer,Promise});globalThis.JSZip=zip.exports;
 const book={id:'test',title:'Test',author:'Author',status:'ongoing',is_published:true};
@@ -39,4 +39,31 @@ test('JSON export downloads without requesting the disallowed Web Share permissi
  const create=URL.createObjectURL;URL.createObjectURL=value=>{blob=value;return 'blob:test';};const revoke=URL.revokeObjectURL;URL.revokeObjectURL=()=>{};
  document.addEventListener('click',event=>{if(event.target.matches('a[download]')){downloaded=event.target.download;event.preventDefault();}});
  try{assert.equal(await saveJSON('backup.json','{"ok":true}'),true);assert.equal(shared,0);assert.equal(downloaded,'backup.json');assert.equal(await blob.text(),'{"ok":true}');}finally{t.mock.timers.tick(30000);URL.createObjectURL=create;URL.revokeObjectURL=revoke;}
+});
+test('releaseNextEpisodes and shiftUpcomingSchedule update only pending episodes without touching pages or live chapters',()=>{
+ const now=Date.parse('2027-01-10T12:00:00Z');
+ const sections=[
+  {id:'00000000-0000-4000-8000-000000000001',title:'Halaman Judul',content_html:'<p>Title</p>',kind:'page',is_enabled:true,release_at:'2027-01-01T00:00:00Z'},
+  {id:'00000000-0000-4000-8000-000000000002',title:'Bab 1',content_html:'<p>One</p>',kind:'episode',is_enabled:true,release_at:'2027-01-05T12:00:00Z'},
+  {id:'00000000-0000-4000-8000-000000000003',title:'Bab 2',content_html:'<p>Two</p>',kind:'episode',is_enabled:true,release_at:'2027-01-15T12:00:00Z'},
+  {id:'00000000-0000-4000-8000-000000000004',title:'Bab 3',content_html:'<p>Three</p>',kind:'episode',is_enabled:false,release_at:'2027-01-20T12:00:00Z'},
+ ];
+ const shifted=shiftUpcomingSchedule(sections,3,now);
+ assert.equal(shifted.shifted,1);
+ assert.equal(shifted.sections[0].release_at,'2027-01-01T00:00:00Z');
+ assert.equal(shifted.sections[1].release_at,'2027-01-05T12:00:00Z');
+ assert.equal(shifted.sections[2].release_at,'2027-01-18T12:00:00.000Z');
+ assert.equal(shifted.sections[3].release_at,'2027-01-20T12:00:00Z');
+ const released=releaseNextEpisodes(shifted.sections,2,now);
+ assert.equal(released.released,2);
+ assert.equal(released.sections[2].release_at,'2027-01-10T12:00:00.000Z');
+ assert.equal(released.sections[3].is_enabled,true);
+ assert.equal(released.sections[3].release_at,'2027-01-10T12:00:00.000Z');
+});
+test('planPublication allows metadata/schedule updates with no new imported parts and keeps hiatus status',()=>{
+ const hiatusBook={...book,status:'hiatus',synopsis:'Sinopsis baru',language:'id'};
+ const result=planPublication(hiatusBook,old,[],options);
+ assert.equal(result.book.status,'hiatus');
+ assert.equal(result.book.synopsis,'Sinopsis baru');
+ assert.equal(result.sections[0].release_at,old[0].release_at);
 });

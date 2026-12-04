@@ -1,4 +1,4 @@
-import {SpeedReader,focusParts,contrast} from './advanced-reader.js?v=17';
+import {SpeedReader,focusParts,contrast} from './advanced-reader.js?v=18';
 import {icon} from './ui.js?v=20';
 
 export function createSpeedReading(ctx){

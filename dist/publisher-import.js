@@ -93,11 +93,37 @@ export function matchUpdates(parts,sections){
  });
 }
 
+export function releaseNextEpisodes(sections,count=1,now=Date.now()){
+ const limit=Math.max(1,Math.trunc(Number(count)||1)),nowIso=new Date(now).toISOString();
+ const next=sections.map(s=>({...s}));let released=0;
+ for(const section of next){
+  if(section.kind==='page')continue;
+  const at=section.release_at?Date.parse(section.release_at):NaN;
+  if(!section.is_enabled||!Number.isFinite(at)||at>now){
+   section.is_enabled=true;section.release_at=nowIso;released++;
+   if(released>=limit)break;
+  }
+ }
+ return {sections:next,released};
+}
+export function shiftUpcomingSchedule(sections,days,now=Date.now()){
+ const deltaDays=Math.trunc(Number(days)||0);
+ if(!deltaDays)return {sections:sections.map(s=>({...s})),shifted:0};
+ const deltaMs=deltaDays*86400000;let shifted=0;
+ const next=sections.map(section=>{
+  const copy={...section};
+  if(copy.kind==='page'||!copy.is_enabled||!copy.release_at)return copy;
+  const at=Date.parse(copy.release_at);
+  if(Number.isFinite(at)&&at>now){copy.release_at=new Date(at+deltaMs).toISOString();shifted++;}
+  return copy;
+ });
+ return {sections:next,shifted};
+}
 export function planPublication(book,sections,parts,{first=1,interval=1,start,now=Date.now()}={}){
  if(book.status==='completed'){first=0;interval=1;}
  if(!Number.isInteger(first)||first<0||first>600||!Number.isFinite(interval)||interval<1||interval>365)throw Error('Check the release settings.');
  const next=Date.parse(start);if(book.status!=='completed'&&parts.filter(p=>p.target==='new'&&p.kind==='episode').length>first&&(!Number.isFinite(next)||next<=now))throw Error('Choose a future date for the next release.');
- const result=sections.map(s=>({...s})),changed=[],used=new Set(),kinds=Object.fromEntries(sections.map(s=>[s.id,sectionKind(s,book)]));
+ const result=sections.map(s=>({...s})),changed=[],used=new Set(),kinds=Object.fromEntries(sections.map(s=>[s.id,s.kind==='page'||s.kind==='episode'?s.kind:sectionKind(s,book)]));
  for(const item of parts){
   if(item.target==='skip')continue;if(!item.title.trim()||item.title.length>300)throw Error('Each chapter needs a title of 1–300 characters.');if(item.target==='?')throw Error('Choose a target for each ambiguous chapter.');
   if(item.target==='new'){const added={id:crypto.randomUUID(),title:item.title,content_html:item.content_html,is_enabled:true,release_at:null};result.push(added);kinds[added.id]=item.kind;changed.push({id:added.id,title:added.title,action:'add'});}
